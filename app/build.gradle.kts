@@ -27,11 +27,11 @@ android {
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "org.mlm.batstats"
+        applicationId = "org.mlm.batstats.dev"
         minSdk = 26
         targetSdk = 37
-        versionCode = 734
-        versionName = "6.2.6"
+        versionCode = providers.gradleProperty("batStatsVersionCode").get().toInt()
+        versionName = "6.2.6" + providers.gradleProperty("buildTag").getOrElse("")
 
         androidResources {
             localeFilters += setOf("en", "ar", "de", "es-rES", "es-rUS", "fr", "hr", "hu", "in", "it", "ja", "pl", "pt-rBR", "ru-rRU", "sv", "tr", "uk", "zh")
@@ -83,10 +83,17 @@ android {
             isShrinkResources = true
         }
         getByName("debug") {
+            versionNameSuffix = "-dev"
             isDebuggable = true
             isMinifyEnabled = false
-            applicationIdSuffix = ".debug"
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
+        create("profile") {
+            initWith(getByName("release"))
+            matchingFallbacks += listOf("release")
+            signingConfig = signingConfigs.getByName("debug")
+            isDebuggable = false
+            versionNameSuffix = "-dev"
         }
     }
 
@@ -115,6 +122,9 @@ tasks.withType<AbstractArchiveTask>().configureEach {
 }
 
 dependencies {
+    implementation("io.github.mikenrafter.selfadb:embedded:0.2.3")
+    testImplementation("junit:junit:4.13.2")
+
 
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)

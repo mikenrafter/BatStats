@@ -26,7 +26,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import android.app.Activity
 import android.content.ClipData
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.app.ActivityOptionsCompat
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
@@ -35,6 +40,17 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.platform.LocalContext
 import app.batstats.battery.util.BatteryStatsParser
+import app.batstats.battery.util.BridgeGrants
+import app.batstats.battery.util.GrantFailure
+import app.batstats.battery.util.grantPermissions
+import app.batstats.battery.util.hasProvider
+import app.batstats.settings.AppSettings
+import io.github.mikenrafter.selfadb.AdbBridge
+import io.github.mikenrafter.selfadb.embedded.BuiltInAdb
+import io.github.mikenrafter.selfadb.embedded.BuiltInRoute
+import io.github.mlmgames.settings.core.SettingsRepository
+import kotlinx.coroutines.CompletableDeferred
+import org.koin.compose.koinInject
 import app.batstats.battery.util.RootStatsCollector
 import app.batstats.battery.util.ShellRunner
 import app.batstats.viewmodel.DetailedStatsViewModel
@@ -306,7 +322,7 @@ private fun PrivilegeRequiredCard(
             }
         }
         item {
-            AdbGrantCard(context)
+            AdbGrantCard(context, onRecheck)
         }
         item {
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)), modifier = Modifier.fillMaxWidth()) {
@@ -343,19 +359,98 @@ private fun StatusChip(label: String, granted: Boolean) {
 }
 
 @Composable
-private fun AdbGrantCard(context: Context) {
+private fun AdbGrantCard(context: Context, onRecheck: () -> Unit) {
     val pkg = context.packageName
-    val commands = listOf(
-        "adb shell pm grant $pkg android.permission.BATTERY_STATS",
-        "adb shell pm grant $pkg android.permission.DUMP",
-        "adb shell pm grant $pkg android.permission.PACKAGE_USAGE_STATS",
-        "adb shell pm grant $pkg android.permission.INTERACT_ACROSS_USERS",
+    val commands = BridgeGrants.permissions.map { "adb shell pm grant $pkg $it" } +
         "adb shell settings put global hidden_api_policy 1  # optional"
-    )
+    val repository: SettingsRepository<AppSettings> = koinInject()
+    val settings by repository.flow.collectAsStateWithLifecycle(initialValue = AppSettings())
+    val bridge = remember(context) { AdbBridge(context.applicationContext, "in.hridayan.ashell.dev") }
+    DisposableEffect(bridge) { onDispose { bridge.close() } }
+    val scope = rememberCoroutineScope()
+    var granting by remember { mutableStateOf(false) }
+    var grantError by remember { mutableStateOf<String?>(null) }
+    var pairAgain by remember { mutableStateOf(false) }
+    var approval by remember { mutableStateOf<CompletableDeferred<Boolean>?>(null) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
+        approval?.complete(it.resultCode == Activity.RESULT_OK)
+    }
+    var permissionRequest by remember { mutableStateOf<CompletableDeferred<Boolean>?>(null) }
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
+        permissionRequest?.complete(grants.isNotEmpty() && grants.values.all { it })
+    }
     ElevatedCard(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("ADB", style = MaterialTheme.typography.titleSmall)
             Text("Run once via ADB, survives reboots and updates until uninstall. No need to keep Shizuku running.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Button(enabled = !granting, onClick = {
+                granting = true
+                grantError = null
+                val repair = pairAgain
+                pairAgain = false
+                scope.launch {
+                    try {
+                        val (grants, useBuiltIn) = BridgeGrants.route(
+                            settings.useAShellYouForAdb, bridge::hasProvider,
+                            { it to true }, { it to false },
+                        )
+                        val needsPairing = BridgeGrants.needsPairing(useBuiltIn, { BuiltInAdb.isPaired(context) }, repair)
+                        if (useBuiltIn) {
+                            val permissions = buildList {
+                                if (needsPairing && android.os.Build.VERSION.SDK_INT >= 33) {
+                                    add(android.Manifest.permission.POST_NOTIFICATIONS)
+                                }
+                                if (android.os.Build.VERSION.SDK_INT >= 37 && context.applicationInfo.targetSdkVersion >= 37) {
+                                    add("android.permission.ACCESS_LOCAL_NETWORK")
+                                }
+                            }.filter {
+                                context.checkSelfPermission(it) != android.content.pm.PackageManager.PERMISSION_GRANTED
+                            }
+                            if (permissions.isNotEmpty()) {
+                                val allowed = CompletableDeferred<Boolean>()
+                                permissionRequest = allowed
+                                permissionLauncher.launch(permissions.toTypedArray())
+                                if (!allowed.await()) {
+                                    grantError = "Allow the requested permissions to pair or connect with wireless debugging."
+                                    return@launch
+                                }
+                            }
+                        }
+                        if (needsPairing) {
+                            val paired = CompletableDeferred<Boolean>()
+                            BuiltInAdb.startPairing(context) { paired.complete(it) }
+                            if (!paired.await()) {
+                                grantError = "Wireless debugging pairing did not complete."
+                                return@launch
+                            }
+                        }
+                        val builtIn = if (useBuiltIn) BuiltInRoute(context) else null
+                        val failure = bridge.grantPermissions(grants, builtIn) { resolution ->
+                            val result = CompletableDeferred<Boolean>()
+                            approval = result
+                            launcher.launch(
+                                IntentSenderRequest.Builder(resolution).build(),
+                                object : ActivityOptionsCompat() {
+                                    override fun toBundle() = AdbBridge.resolutionOptions()
+                                },
+                            )
+                            result.await()
+                        }
+                        grantError = failure?.text
+                        pairAgain = failure == GrantFailure.PairAgain
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        grantError = error.message ?: "Could not grant permissions with ADB."
+                    } finally {
+                        permissionRequest = null
+                        approval = null
+                        granting = false
+                        onRecheck()
+                    }
+                }
+            }) { Text(if (pairAgain) "Pair again" else "Grant with ADB") }
+            grantError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             commands.forEach { cmd ->
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(cmd, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()))

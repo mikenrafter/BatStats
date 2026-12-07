@@ -11,6 +11,14 @@ import kotlinx.serialization.Serializable
 
 @Serializable
 data class AppSettings(
+    @Setting(
+        title = "Use aShell You for ADB",
+        category = General::class,
+        type = Toggle::class,
+        key = "use_ashell_for_adb"
+    )
+    val useAShellYouForAdb: Boolean = true,
+
     // GENERAL
     @Setting(
         title = "Auto-start Monitoring",

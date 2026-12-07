@@ -1,0 +1,58 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "io.github.mikenrafter.selfadb",
+    "module": "core",
+    "version": "0.2.3",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "8.9"
+    }
+  },
+  "variants": [
+    {
+      "name": "releaseVariantReleaseApiPublication",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-api"
+      },
+      "files": [
+        {
+          "name": "core-0.2.3.aar",
+          "url": "core-0.2.3.aar",
+          "size": 48119,
+          "sha512": "185b1f46a1c8c2e9c37c7cde90e43ef5ad289660881af3540b76ae7d001216376baebabcffca9b7a478d28810599f42fa33d87f87fac68ec54fcd20b576a8af3",
+          "sha256": "3374d94189f91d658d8a9fec603534ad55d8adfc5f94a5f169ee39468baa4c65",
+          "sha1": "291584922101cc11f1ac8420040509403e521bf4",
+          "md5": "169a93396222c1114eb670b088f9e381"
+        }
+      ]
+    },
+    {
+      "name": "releaseVariantReleaseRuntimePublication",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.libraryelements": "aar",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "core-0.2.3.aar",
+          "url": "core-0.2.3.aar",
+          "size": 48119,
+          "sha512": "185b1f46a1c8c2e9c37c7cde90e43ef5ad289660881af3540b76ae7d001216376baebabcffca9b7a478d28810599f42fa33d87f87fac68ec54fcd20b576a8af3",
+          "sha256": "3374d94189f91d658d8a9fec603534ad55d8adfc5f94a5f169ee39468baa4c65",
+          "sha1": "291584922101cc11f1ac8420040509403e521bf4",
+          "md5": "169a93396222c1114eb670b088f9e381"
+        }
+      ]
+    }
+  ]
+}
