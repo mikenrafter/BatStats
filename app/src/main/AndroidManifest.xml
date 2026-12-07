@@ -31,6 +31,19 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".battery.service.JustAskActivationActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:label="@string/start_monitoring"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="dev.justask.action.TRAMPOLINE_PROVIDER" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
         <service
             android:name=".battery.service.BatteryMonitorService"
             android:exported="false"
